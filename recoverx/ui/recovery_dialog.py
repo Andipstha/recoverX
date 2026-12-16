@@ -17,6 +17,7 @@ from ..recovery import (
     check_recovery_destination, find_resumable_sessions, inspect_image_partitions,
 )
 from ..utils import human_duration, human_size
+from .browser_dialog import BrowserDialog
 from .styles import DARK_STYLE
 from .widgets import Card, KeyValueGrid, Pill, label, overline, set_role
 
@@ -284,9 +285,15 @@ class RecoveryDialog(QDialog):
         self.start_btn.clicked.connect(self._start)
         buttons.addWidget(self.start_btn)
 
+        self.browse_btn = QPushButton("Browse recovered files…  →")
+        self.browse_btn.setObjectName("primary")
+        self.browse_btn.clicked.connect(self._open_browser)
+        self.browse_btn.setVisible(False)
+        buttons.addWidget(self.browse_btn)
+
         for b in (
             self.open_folder_btn, self.new_scan_btn, self.resume_done_btn,
-            self.close_btn, self.cancel_btn, self.start_btn,
+            self.close_btn, self.cancel_btn, self.start_btn, self.browse_btn,
         ):
             b.setMinimumHeight(38)
             b.setCursor(Qt.PointingHandCursor)
@@ -445,6 +452,7 @@ class RecoveryDialog(QDialog):
         self.open_folder_btn.setVisible(False)
         self.new_scan_btn.setVisible(False)
         self.resume_done_btn.setVisible(False)
+        self.browse_btn.setVisible(False)
         self.cancel_btn.setVisible(True)
         self.cancel_btn.setEnabled(True)
 
@@ -522,10 +530,12 @@ class RecoveryDialog(QDialog):
         self.cancel_btn.setVisible(False)
         self.close_btn.setVisible(True)
         self.new_scan_btn.setVisible(True)
-        self.open_folder_btn.setVisible(bool(self._last_job_dir and os.path.isdir(self._last_job_dir)))
+        has_dir = bool(self._last_job_dir and os.path.isdir(self._last_job_dir))
+        self.open_folder_btn.setVisible(has_dir)
 
         state = st.get("state")
         total_files = st.get("total_files", 0)
+        self.browse_btn.setVisible(has_dir and total_files > 0)
         by_ext = st.get("by_ext") or {}
         elapsed = human_duration(st.get("elapsed"))
         self.files_pill.set(f"{total_files} file{'s' if total_files != 1 else ''}", "ok" if total_files else None)
@@ -563,6 +573,7 @@ class RecoveryDialog(QDialog):
         self.open_folder_btn.setVisible(False)
         self.new_scan_btn.setVisible(False)
         self.resume_done_btn.setVisible(False)
+        self.browse_btn.setVisible(False)
         self.start_btn.setVisible(True)
         self._refresh_resumable()
         self._check_destination()
@@ -570,6 +581,10 @@ class RecoveryDialog(QDialog):
     def _open_output_folder(self):
         if self._last_job_dir and os.path.isdir(self._last_job_dir):
             subprocess.Popen(["open", self._last_job_dir])
+
+    def _open_browser(self):
+        if self._last_job_dir and os.path.isdir(self._last_job_dir):
+            BrowserDialog(self._last_job_dir, self).exec()
 
     def _cancel(self):
         if not self.job:

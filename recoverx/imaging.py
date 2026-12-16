@@ -263,6 +263,7 @@ class ImagingJob(QObject):
                     self.proc.stdin.close()
                 except OSError:
                     pass
+                self.proc.stdin = None
 
         _active_jobs.add(self)
         self.progress.emit({"state": "authorizing"})
@@ -292,7 +293,22 @@ class ImagingJob(QObject):
             return
 
         self.timer.stop()
-        _, stderr = self.proc.communicate()
+        stderr = ""
+        if self.proc.stderr is not None:
+            try:
+                stderr = self.proc.stderr.read()
+            except OSError:
+                pass
+            finally:
+                try:
+                    self.proc.stderr.close()
+                except OSError:
+                    pass
+        if self.proc.stdout is not None:
+            try:
+                self.proc.stdout.close()
+            except OSError:
+                pass
         if self.writer is not None:
             if not self.writer.connected:
                 self.writer.stop()

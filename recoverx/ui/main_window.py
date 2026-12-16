@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..disks import list_external_disks
 from ..utils import human_size, open_in_terminal
+from .browser_dialog import BrowserDialog
 from .imaging_dialog import ImagingDialog
 from .recovery_dialog import RecoveryDialog
 from .styles import DARK_STYLE
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
         self.photorec_path = None
         self.testdisk_path = None
         self.last_recovery = None
+        self.browsed_recovery = False
         self.worker = None
         self.setStyleSheet(DARK_STYLE)
         self.build_ui()
@@ -132,6 +134,7 @@ class MainWindow(QMainWindow):
             WorkflowStep(1, "Select a drive", "Connect the SD card or external disk."),
             WorkflowStep(2, "Create disk image", "Copy every sector to a file on another drive."),
             WorkflowStep(3, "Recover files", "Run PhotoRec on the image, not the card."),
+            WorkflowStep(4, "Browse & export", "Preview JPG/ARW files and export what you want."),
         ]
         for step in self.steps:
             side.addWidget(step)
@@ -264,6 +267,11 @@ class MainWindow(QMainWindow):
         lr.setSpacing(8)
         self.last_recovery_pill = Pill("")
         lr.addWidget(self.last_recovery_pill)
+        self.browse_last_btn = QPushButton("Browse files…")
+        self.browse_last_btn.setObjectName("ghost")
+        self.browse_last_btn.setCursor(Qt.PointingHandCursor)
+        self.browse_last_btn.clicked.connect(self.open_last_recovery_browser)
+        lr.addWidget(self.browse_last_btn)
         self.open_last_btn = QPushButton("Open folder")
         self.open_last_btn.setObjectName("ghost")
         self.open_last_btn.setCursor(Qt.PointingHandCursor)
@@ -293,6 +301,12 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self.terminal_btn)
         buttons.addWidget(self.testdisk_btn)
         eng.add_layout(buttons)
+
+        self.browse_recovered_btn = QPushButton("Browse recovered files…")
+        self.browse_recovered_btn.setMinimumHeight(36)
+        self.browse_recovered_btn.setCursor(Qt.PointingHandCursor)
+        self.browse_recovered_btn.clicked.connect(self.open_browser_dialog)
+        eng.add(self.browse_recovered_btn)
         col.addWidget(eng)
         col.addStretch()
 
@@ -308,6 +322,7 @@ class MainWindow(QMainWindow):
             "done" if (has_disk or has_image) else "active",
             "done" if has_image else ("active" if has_disk else "pending"),
             "done" if recovered else ("active" if has_image else "pending"),
+            "done" if self.browsed_recovery else ("active" if recovered else "pending"),
         ]
         for step, state in zip(self.steps, states):
             step.set_state(state)
@@ -461,7 +476,9 @@ class MainWindow(QMainWindow):
             else:
                 self.last_recovery_pill.set("●  Last run failed", "error")
             job_dir = self.last_recovery.get("job_dir")
-            self.open_last_btn.setVisible(bool(job_dir and os.path.isdir(job_dir)))
+            has_dir = bool(job_dir and os.path.isdir(job_dir))
+            self.browse_last_btn.setVisible(has_dir and n > 0)
+            self.open_last_btn.setVisible(has_dir)
             self.last_recovery_row.setVisible(True)
             self.update_workflow()
 
@@ -469,6 +486,29 @@ class MainWindow(QMainWindow):
         job_dir = (self.last_recovery or {}).get("job_dir")
         if job_dir and os.path.isdir(job_dir):
             subprocess.Popen(["open", job_dir])
+
+    def open_last_recovery_browser(self):
+        job_dir = (self.last_recovery or {}).get("job_dir")
+        if job_dir and os.path.isdir(job_dir):
+            BrowserDialog(job_dir, self).exec()
+            self.browsed_recovery = True
+            self.update_workflow()
+
+    def open_browser_dialog(self):
+        job_dir = (self.last_recovery or {}).get("job_dir")
+        if job_dir and os.path.isdir(job_dir):
+            folder = job_dir
+        elif os.path.isdir(self.output_path) and any(
+            not name.startswith(".") for name in os.listdir(self.output_path)
+        ):
+            folder = self.output_path
+        else:
+            start = self.output_path if os.path.isdir(self.output_path) else str(Path.home())
+            folder = QFileDialog.getExistingDirectory(self, "Choose recovered files folder", start)
+        if folder:
+            BrowserDialog(folder, self).exec()
+            self.browsed_recovery = True
+            self.update_workflow()
 
     def launch_photorec(self):
         if not self.image_path or not Path(self.image_path).is_file():
