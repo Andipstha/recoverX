@@ -1,0 +1,70 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+*.egg
+.installed.cfg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Testing, linting & type checking
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# Build & macOS packaging artifacts
+build/
+dist/
+*.spec
+*.app/
+*.pkg
+
+# Disk images & recovery outputs (PhotoRec / TestDisk)
+*.dd
+*.img
+*.dmg
+*.bin
+*.raw
+*.e01
+photorec.ses
+photorec.log
+testdisk.log
+recup_dir.*/
+RecoverX-Recovered/
+
+# Logs & local environment
+*.log
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
