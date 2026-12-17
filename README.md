@@ -23,7 +23,8 @@
   <a href="https://github.com/Andipstha/recoverX/releases/latest">Latest Release</a> &middot;
   <a href="#quick-start">Quick Start</a> &middot;
   <a href="#safety-guarantees">Safety Guarantees</a> &middot;
-  <a href="#building-standalone-apps">Building Apps</a>
+  <a href="#building-standalone-apps">Building Apps</a> &middot;
+  <a href="#support">Support</a>
 </p>
 
 <br />
@@ -266,6 +267,21 @@ RecoverX/
 - [x] **v0.3** PhotoRec job orchestration, live progress, resume &amp; file-type filtering.
 - [x] **v0.4** Recovered-file browser, JPG thumbnails, ARW previews, selection &amp; export.
 - [x] **v1.0** Standalone signed/notarized macOS app &amp; Windows backend adapter.
+
+---
+
+## Support
+
+RecoverX is free and open source. If it helped recover your photos, consider supporting development:
+
+<p>
+  <a href="https://buymeacoffee.com/andipstha">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-andipstha-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000" alt="Buy Me a Coffee" />
+  </a>
+  <a href="https://buymemomo.com/Andipstha">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Momo-Andipstha-4C8DFF?style=for-the-badge" alt="Buy Me a Momo" />
+  </a>
+</p>
 
 ---
 

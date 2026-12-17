@@ -32,6 +32,8 @@ elif sys.platform == "win32":
             binaries.append((str(exe), "bin"))
         for dll in win_bin.glob("*.dll"):
             binaries.append((str(dll), "bin"))
+        for copying in win_bin.glob("COPYING*"):
+            datas.append((str(copying), "licenses"))
 
 excludes = [
     "PySide6.QtWebEngineCore",

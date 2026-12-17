@@ -7,6 +7,7 @@ import shlex
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
@@ -16,6 +17,10 @@ from .. import __version__
 from ..disks import list_external_disks
 from ..platform import find_tool, is_macos, open_path
 from ..utils import human_size, open_in_terminal
+from .about_dialog import (
+    AboutDialog, BUY_ME_A_COFFEE_URL, BUY_ME_A_MOMO_URL, GITHUB_URL, WEBSITE_URL,
+    ThirdPartyDialog, open_url,
+)
 from .browser_dialog import BrowserDialog
 from .imaging_dialog import ImagingDialog
 from .recovery_dialog import RecoveryDialog
@@ -110,6 +115,61 @@ class MainWindow(QMainWindow):
         body.addWidget(self._build_recovery_column(), 7)
         layout.addLayout(body, 1)
         outer.addWidget(content, 1)
+        self._build_menus()
+
+    def _build_menus(self):
+        bar = self.menuBar()
+
+        file_menu = bar.addMenu("&File")
+        refresh_act = QAction("Refresh Drives", self)
+        refresh_act.setShortcut(QKeySequence.Refresh)
+        refresh_act.triggered.connect(self.refresh_disks)
+        file_menu.addAction(refresh_act)
+
+        choose_act = QAction("Choose Disk Image…", self)
+        choose_act.setShortcut(QKeySequence.Open)
+        choose_act.triggered.connect(self.choose_image)
+        file_menu.addAction(choose_act)
+
+        browse_act = QAction("Browse Recovered Files…", self)
+        browse_act.setShortcut(QKeySequence("Ctrl+B"))
+        browse_act.triggered.connect(self.open_browser_dialog)
+        file_menu.addAction(browse_act)
+
+        file_menu.addSeparator()
+        quit_act = QAction("Quit RecoverX", self)
+        quit_act.setShortcut(QKeySequence.Quit)
+        quit_act.setMenuRole(QAction.QuitRole)
+        quit_act.triggered.connect(self.close)
+        file_menu.addAction(quit_act)
+
+        help_menu = bar.addMenu("&Help")
+        about_act = QAction("About RecoverX", self)
+        about_act.setMenuRole(QAction.AboutRole)
+        about_act.triggered.connect(self.open_about)
+        help_menu.addAction(about_act)
+
+        licenses_act = QAction("Third-Party Licenses…", self)
+        licenses_act.triggered.connect(self.open_licenses)
+        help_menu.addAction(licenses_act)
+
+        help_menu.addSeparator()
+        web_act = QAction("RecoverX Website", self)
+        web_act.triggered.connect(lambda: open_url(WEBSITE_URL))
+        help_menu.addAction(web_act)
+
+        gh_act = QAction("GitHub Repository", self)
+        gh_act.triggered.connect(lambda: open_url(GITHUB_URL))
+        help_menu.addAction(gh_act)
+
+        help_menu.addSeparator()
+        coffee_act = QAction("Buy Me a Coffee", self)
+        coffee_act.triggered.connect(lambda: open_url(BUY_ME_A_COFFEE_URL))
+        help_menu.addAction(coffee_act)
+
+        momo_act = QAction("Buy Me a Momo", self)
+        momo_act.triggered.connect(lambda: open_url(BUY_ME_A_MOMO_URL))
+        help_menu.addAction(momo_act)
 
     def _build_sidebar(self):
         sidebar = QFrame()
@@ -150,6 +210,14 @@ class MainWindow(QMainWindow):
             "small", wrap=True,
         ))
         side.addWidget(safe)
+        side.addSpacing(10)
+
+        about_btn = QPushButton("About && Support")
+        about_btn.setObjectName("ghost")
+        about_btn.setMinimumHeight(34)
+        about_btn.setCursor(Qt.PointingHandCursor)
+        about_btn.clicked.connect(self.open_about)
+        side.addWidget(about_btn)
         return sidebar
 
     def _build_header(self):
@@ -387,6 +455,12 @@ class MainWindow(QMainWindow):
             self.disk_grid.set_value("Capacity", f"{human_size(d.size)}  ({d.size:,} bytes)")
             self.disk_grid.set_value("Write flag", "Read-only (reported by macOS)" if d.readonly else "Writable — image before recovery")
         self.update_workflow()
+
+    def open_about(self):
+        AboutDialog(self).exec()
+
+    def open_licenses(self):
+        ThirdPartyDialog(self).exec()
 
     def open_imaging(self):
         disk = self.current_disk()

@@ -800,6 +800,48 @@ details.note-disclosure p {
   color: var(--text-dim);
 }
 
+/* ---------- Support ---------- */
+
+.section-compact {
+  padding-block: 56px;
+}
+
+.support-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-strong);
+  background:
+    radial-gradient(70% 100% at 0% 50%, rgba(76, 141, 255, 0.1), transparent 60%),
+    var(--surface);
+}
+
+.support-copy h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+
+.support-copy p {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 14.5px;
+  color: var(--text-dim);
+}
+
+.support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 /* ---------- Footer ---------- */
 
 .site-footer {

@@ -132,4 +132,15 @@ QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {BORDER_STRONG}; border-radius: 4px; min-height: 30px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+
+/* ---------- Menus & plain text viewer ---------- */
+QMenuBar {{ background: {SURFACE}; color: {TEXT}; border-bottom: 1px solid {BORDER}; padding: 2px 6px; }}
+QMenuBar::item {{ background: transparent; padding: 5px 10px; border-radius: 6px; }}
+QMenuBar::item:selected {{ background: {SURFACE_3}; }}
+QMenu {{ background: {SURFACE_2}; color: {TEXT}; border: 1px solid {BORDER_STRONG}; border-radius: 8px; padding: 4px; }}
+QMenu::item {{ padding: 6px 22px 6px 12px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {ACCENT_SOFT}; color: #FFFFFF; }}
+QMenu::separator {{ height: 1px; background: {BORDER}; margin: 4px 8px; }}
+QPlainTextEdit {{ background: {BG}; color: {TEXT_DIM}; border: 1px solid {BORDER}; border-radius: 10px;
+                  padding: 12px; font-family: Menlo, Consolas, monospace; font-size: 12px; }}
 """
