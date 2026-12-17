@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RecoverX: Safe Read-Only Disk Imaging and PhotoRec Recovery</title>
+  <meta name="description" content="RecoverX is a dark-mode desktop app for macOS and Windows that images SD cards read-only, carves JPG and Sony ARW files with PhotoRec, and exports verified photos safely." />
+  <link rel="icon" type="image/png" href="assets/RecoverX.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="RecoverX: Safe Read-Only Disk Imaging and PhotoRec Recovery" />
+  <meta property="og:description" content="Image SD cards read-only, carve JPG and RAW files with PhotoRec, and export verified shots on macOS or Windows." />
+  <meta property="og:image" content="assets/workspace.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="RecoverX" />
+  <meta name="twitter:description" content="Read-only SD card imaging, live PhotoRec recovery, and a fast JPG/ARW browser for macOS and Windows." />
+  <meta name="twitter:image" content="assets/workspace.png" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="assets/RecoverX.png" alt="RecoverX logo" width="28" height="28" />
+        <span>RecoverX</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#safety">Safety</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#formats">Formats</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/Andipstha/recoverX" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-primary btn-sm" href="https://github.com/Andipstha/recoverX/releases/latest" target="_blank" rel="noopener noreferrer">Download v1.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow">v1.0.0 &middot; macOS &amp; Windows</span>
+          <h1 class="hero-title">Recover lost photos without risking your card.</h1>
+          <p class="hero-sub">Image SD cards read-only, carve JPG and RAW files with PhotoRec, and export verified shots on macOS or Windows.</p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="https://github.com/Andipstha/recoverX/releases/latest" target="_blank" rel="noopener noreferrer">Download v1.0</a>
+            <a class="btn btn-secondary" href="#install">Install from source</a>
+          </div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-tabs" role="tablist" aria-label="RecoverX app views">
+            <button class="stage-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-workspace" id="tab-workspace" data-stage="workspace">Workspace</button>
+            <button class="stage-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-imaging" id="tab-imaging" data-stage="imaging">Disk Imaging</button>
+            <button class="stage-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-recovery" id="tab-recovery" data-stage="recovery">PhotoRec Scan</button>
+            <button class="stage-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-browser" id="tab-browser" data-stage="browser">File Browser</button>
+          </div>
+
+          <div class="stage-frame">
+            <div class="stage-panel is-active" role="tabpanel" id="panel-workspace" aria-labelledby="tab-workspace">
+              <img src="assets/workspace.png" alt="RecoverX main workspace listing external drives, disk image source, destination, and PhotoRec controls" width="1200" height="790" />
+            </div>
+            <div class="stage-panel" role="tabpanel" id="panel-imaging" aria-labelledby="tab-imaging" hidden>
+              <img src="assets/imaging.png" alt="RecoverX disk imaging dialog copying sectors read-only from /dev/rdisk4 with live speed and ETA" width="660" height="440" />
+            </div>
+            <div class="stage-panel" role="tabpanel" id="panel-recovery" aria-labelledby="tab-recovery" hidden>
+              <img src="assets/recovery.png" alt="RecoverX PhotoRec scan dialog displaying live pass progress and recovered JPG, ARW, and MOV counts" width="720" height="500" />
+            </div>
+            <div class="stage-panel" role="tabpanel" id="panel-browser" aria-labelledby="tab-browser" hidden>
+              <img src="assets/browser.png" alt="RecoverX recovered-file browser with thumbnail grid, selection checkboxes, and Sony ILCE-7M4 ARW EXIF inspector" width="1160" height="740" />
+            </div>
+          </div>
+
+          <p class="stage-caption" id="stage-caption">Main workspace: external SDXC and USB drive detection paired with your image and output paths.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Safety Architecture -->
+    <section class="section" id="safety" data-reveal>
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Safety architecture</span>
+          <h2>Your original media stays untouched.</h2>
+          <p>Every destructive edge case is checked before sectors are copied or carved, so recovery happens against an isolated disk image.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide-1">
+            <div>
+              <h3>Read-only raw disk imaging</h3>
+              <p>Opens <code>/dev/rdiskN</code> on macOS or <code>\\.\PhysicalDriveN</code> on Windows strictly read-only. You must type the disk identifier to confirm, and RecoverX re-verifies the identifier, capacity, and model immediately before copying.</p>
+            </div>
+            <div class="mini-spec">
+              <div><strong>confirm</strong> == disk.id &nbsp;|&nbsp; <strong>open</strong>(raw_device, O_RDONLY) &nbsp;|&nbsp; <strong>unmount</strong> volumes safely on macOS</div>
+            </div>
+          </article>
+
+          <article class="bento-card bento-narrow-1">
+            <div>
+              <h3>Destination guardrails</h3>
+              <p>Blocks writing an image back to the source drive, stops FAT32 destinations when an image exceeds 4 GB, validates free disk space up front, and never overwrites an existing file.</p>
+            </div>
+            <span class="status-tag">Pre-flight verified</span>
+          </article>
+
+          <article class="bento-card bento-narrow-2">
+            <div>
+              <h3>SHA-256 and bad-sector log</h3>
+              <p>Hashes every completed image into a <code>shasum -a 256 -c</code> compatible <code>.sha256</code> file and records any zero-filled unreadable sector ranges inside <code>.log.json</code>.</p>
+            </div>
+            <span class="status-tag">Verifiable output</span>
+          </article>
+
+          <article class="bento-card bento-wide-2">
+            <div>
+              <h3>Image-only carving and non-destructive export</h3>
+              <p>PhotoRec runs exclusively on your <code>.img</code> file (never a live card) and writes into timestamped <code>job_YYYYMMDD-HHMMSS/</code> folders. Export copies selected shots without moving or deleting originals, and TestDisk Write is never invoked.</p>
+            </div>
+            <div class="mini-spec">
+              <div><strong>scan</strong> source.img &rarr; <strong>job_YYYYMMDD-HHMMSS/</strong> &rarr; <strong>copy_export</strong>(selected)</div>
+            </div>
+          </article>
+        </div>
+
+        <p class="safety-note">Note: RecoverX is a software workflow, not a hardware write blocker. For critical forensic evidence, connect media through a hardware write blocker.</p>
+      </div>
+    </section>
+
+    <!-- 4-Step Workflow -->
+    <section class="section" id="workflow" data-reveal>
+      <div class="container">
+        <div class="section-header no-eyebrow">
+          <h2>Four predictable steps from card to exported photos.</h2>
+          <p>Built around the order recovery specialists use: inspect the hardware, clone the card once, carve signatures offline, then curate your keepers.</p>
+        </div>
+
+        <div class="step-rail">
+          <div class="step-col">
+            <span class="step-badge">1</span>
+            <h3>Detect external media</h3>
+            <p>Finds USB readers and built-in Mac SDXC card slots via <code>diskutil</code> on macOS or CIM/PowerShell on Windows.</p>
+          </div>
+
+          <div class="step-col">
+            <span class="step-badge">2</span>
+            <h3>Create sector image</h3>
+            <p>Copies every readable byte into a raw <code>.img</code> with live MB/s throughput, ETA, cancellation cleanup, and SHA-256 verification.</p>
+          </div>
+
+          <div class="step-col">
+            <span class="step-badge">3</span>
+            <h3>Carve with PhotoRec</h3>
+            <p>Choose whole-image or partition scope, apply presets or custom signatures, monitor live file counts, and pause or resume via <code>photorec.ses</code>.</p>
+          </div>
+
+          <div class="step-col">
+            <span class="step-badge">4</span>
+            <h3>Inspect and export</h3>
+            <p>Filter out small thumbnails under 100 KB, preview full-resolution JPG and Sony ARW frames with EXIF metadata, and copy-export safely.</p>
+          </div>
+        </div>
+
+        <div class="showcase-frame">
+          <img src="assets/browser.png" alt="RecoverX recovered-file browser displaying photo cards, category filter chips, and EXIF camera details" width="1160" height="740" loading="lazy" />
+          <p class="showcase-caption">Recovered-file browser: virtualized grid handles large PhotoRec runs smoothly, with Flat, By file type, and By EXIF date taken export modes.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cross-Platform & Formats -->
+    <section class="section" id="formats" data-reveal>
+      <div class="container spec-split">
+        <div class="spec-block">
+          <h3>Native macOS and Windows support</h3>
+          <div class="platform-rows">
+            <div class="platform-item">
+              <div class="platform-head">
+                <strong>macOS 12+</strong>
+                <span>RecoverX.app / .dmg</span>
+              </div>
+              <p>Detects built-in SDXC card readers and external USB storage with <code>diskutil</code>, elevates raw reads cleanly via <code>sudo</code> over a Unix socket stream, and bundles <code>photorec</code> and <code>testdisk</code> inside the app bundle.</p>
+            </div>
+
+            <div class="platform-item">
+              <div class="platform-head">
+                <strong>Windows 10 / 11</strong>
+                <span>RecoverX.exe</span>
+              </div>
+              <p>Queries physical disks via CIM/PowerShell (<code>Get-Disk</code>, <code>Get-Partition</code>, <code>Get-Volume</code>), requests UAC elevation for <code>\\.\PhysicalDriveN</code> reads, and opens folders directly in Explorer.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-block">
+          <h3>PhotoRec presets and camera formats</h3>
+          <div class="preset-list">
+            <div class="preset-row">
+              <strong>Photos (JPG + RAW / ARW)</strong>
+              <span>Camera stills, RAW sensors, and previews</span>
+            </div>
+            <div class="preset-row">
+              <strong>Photos + Video</strong>
+              <span>Adds MOV, MP4, and RIFF/AVI clips</span>
+            </div>
+            <div class="preset-row">
+              <strong>Documents</strong>
+              <span>PDF, Office, plain text, and archives</span>
+            </div>
+            <div class="preset-row">
+              <strong>All file types</strong>
+              <span>Full PhotoRec 7.2 signature set</span>
+            </div>
+          </div>
+
+          <div class="format-pills" aria-label="Common supported file extensions">
+            <span class="format-pill">.JPG</span>
+            <span class="format-pill">.ARW</span>
+            <span class="format-pill">.CR2</span>
+            <span class="format-pill">.NEF</span>
+            <span class="format-pill">.DNG</span>
+            <span class="format-pill">.TIFF</span>
+            <span class="format-pill">.MOV</span>
+            <span class="format-pill">.MP4</span>
+            <span class="format-pill">.PNG</span>
+            <span class="format-pill">.PDF</span>
+          </div>
+          <p class="format-note">Sony <code>.arw</code>, Canon <code>.cr2</code>, Nikon <code>.nef</code>, and <code>.dng</code> files are carved automatically under PhotoRec's <code>TIFF / RAW</code> family and previewed in the built-in browser.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Build -->
+    <section class="section" id="install" data-reveal>
+      <div class="container-narrow">
+        <div class="section-header no-eyebrow">
+          <h2>Install or build from source.</h2>
+          <p>Grab the packaged app from GitHub Releases or run RecoverX directly with Python 3.9+ and TestDisk/PhotoRec.</p>
+        </div>
+
+        <div class="install-box">
+          <div class="install-tabs" role="tablist" aria-label="Installation options">
+            <button class="install-tab" type="button" role="tab" aria-selected="true" aria-controls="install-macos" id="itab-macos" data-install="macos">macOS App</button>
+            <button class="install-tab" type="button" role="tab" aria-selected="false" aria-controls="install-source" id="itab-source" data-install="source">Run from Source</button>
+            <button class="install-tab" type="button" role="tab" aria-selected="false" aria-controls="install-windows" id="itab-windows" data-install="windows">Windows</button>
+          </div>
+
+          <div class="install-panel is-active" role="tabpanel" id="install-macos" aria-labelledby="itab-macos">
+            <p>Download <code>RecoverX-1.0.0-macOS.dmg</code> from GitHub Releases, or package your own <code>RecoverX.app</code> and <code>.dmg</code> locally (includes bundled <code>photorec</code> and <code>testdisk</code>):</p>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+              <pre><code>brew install testdisk
+.venv/bin/pip install -r requirements-dev.txt
+./packaging/build_macos.sh</code></pre>
+            </div>
+            <p>Outputs <code>dist/RecoverX.app</code> and <code>dist/RecoverX-1.0.0-macOS.dmg</code>. Set <code>SIGN_IDENTITY</code> and <code>NOTARY_PROFILE</code> to sign and notarize for distribution.</p>
+          </div>
+
+          <div class="install-panel" role="tabpanel" id="install-source" aria-labelledby="itab-source" hidden>
+            <p>Run RecoverX directly in Python 3.9+ (install <code>brew install testdisk</code> on macOS first):</p>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+              <pre><code>git clone https://github.com/Andipstha/recoverX.git
+cd recoverX
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m recoverx</code></pre>
+            </div>
+            <p>On macOS you can also double-click <code>run.command</code> in Finder after setting up the virtual environment.</p>
+          </div>
+
+          <div class="install-panel" role="tabpanel" id="install-windows" aria-labelledby="itab-windows" hidden>
+            <p>Place <code>photorec_win.exe</code>, <code>testdisk_win.exe</code>, and their DLLs from CGSecurity into <code>packaging\bin\</code>, then build the standalone Windows executable in PowerShell:</p>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+              <pre><code>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -r requirements-dev.txt
+.\packaging\build_windows.ps1</code></pre>
+            </div>
+            <p>Set <code>SIGN_CERT_PFX</code> (and <code>SIGN_CERT_PASS</code>) if signing <code>dist\RecoverX\RecoverX.exe</code> with <code>signtool.exe</code>.</p>
+          </div>
+        </div>
+
+        <div class="disclosure-group">
+          <details class="note-disclosure">
+            <summary>macOS Full Disk Access and Administrator Prompt</summary>
+            <p>macOS protects raw block devices (<code>/dev/rdiskN</code>) with Transparency, Consent, and Control (TCC). Grant Full Disk Access in System Settings &rarr; Privacy &amp; Security &rarr; Full Disk Access to <code>RecoverX.app</code> (or your Terminal/IDE when running from source), then enter your admin password when imaging begins.</p>
+          </details>
+
+          <details class="note-disclosure">
+            <summary>Standalone Engine Discovery and Third-Party Licenses</summary>
+            <p>If running from source on Windows without bundling, RecoverX automatically locates <code>photorec_win.exe</code> and <code>testdisk_win.exe</code> in <code>C:\Program Files\TestDisk</code> or on your system <code>PATH</code>. Bundled TestDisk and PhotoRec binaries are licensed under GPL-2.0-or-later alongside PySide6 (LGPL-3.0) and Pillow (HPND).</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/RecoverX.png" alt="RecoverX icon" width="24" height="24" />
+        <span>Developed by <a href="https://github.com/Andipstha" target="_blank" rel="noopener noreferrer">Sandip Shrestha</a></span>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/Andipstha/recoverX" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Andipstha/recoverX/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/Andipstha/recoverX/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        <a href="https://github.com/Andipstha/recoverX/blob/main/packaging/THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var captions = {
+        workspace: "Main workspace: external SDXC and USB drive detection paired with your image and output paths.",
+        imaging: "Disk imaging dialog: sector-by-sector read-only copy with live MB/s speed, ETA, and bad-sector count.",
+        recovery: "PhotoRec scan dialog: live pass progress, remaining time, and per-extension counts as files are carved.",
+        browser: "File browser: virtualized thumbnails, category filters, Sony ARW EXIF inspector, and safe copy export."
+      };
+
+      function setupTabs(tabSelector, panelPrefix, dataAttr, onSwitch) {
+        var tabs = Array.prototype.slice.call(document.querySelectorAll(tabSelector));
+        if (!tabs.length) return;
+
+        function activate(tab) {
+          var key = tab.getAttribute(dataAttr);
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.setAttribute("aria-selected", active ? "true" : "false");
+            var panelId = t.getAttribute("aria-controls");
+            var panel = document.getElementById(panelId);
+            if (!panel) return;
+            if (active) {
+              panel.classList.add("is-active");
+              panel.removeAttribute("hidden");
+            } else {
+              panel.classList.remove("is-active");
+              panel.setAttribute("hidden", "");
+            }
+          });
+          if (onSwitch) onSwitch(key);
+        }
+
+        tabs.forEach(function (tab, idx) {
+          tab.addEventListener("click", function () {
+            activate(tab);
+          });
+          tab.addEventListener("keydown", function (e) {
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            e.preventDefault();
+            var next = e.key === "ArrowRight"
+              ? (idx + 1) % tabs.length
+              : (idx - 1 + tabs.length) % tabs.length;
+            tabs[next].focus();
+            activate(tabs[next]);
+          });
+        });
+      }
+
+      var captionEl = document.getElementById("stage-caption");
+      setupTabs(".stage-tab", "panel-", "data-stage", function (key) {
+        if (captionEl && captions[key]) {
+          captionEl.textContent = captions[key];
+        }
+      });
+
+      setupTabs(".install-tab", "install-", "data-install");
+
+      document.querySelectorAll("[data-copy]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var block = btn.closest(".code-block");
+          var code = block ? block.querySelector("code") : null;
+          if (!code || !navigator.clipboard) return;
+          navigator.clipboard.writeText(code.innerText).then(function () {
+            btn.textContent = "Copied";
+            btn.classList.add("is-copied");
+            setTimeout(function () {
+              btn.textContent = "Copy";
+              btn.classList.remove("is-copied");
+            }, 1600);
+          });
+        });
+      });
+
+      var reveals = document.querySelectorAll("[data-reveal]");
+      if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        var io = new IntersectionObserver(function (entries, observer) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.08 });
+        reveals.forEach(function (el) { io.observe(el); });
+      } else {
+        reveals.forEach(function (el) { el.classList.add("is-visible"); });
+      }
+    })();
+  </script>
+</body>
+</html>
