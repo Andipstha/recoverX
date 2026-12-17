@@ -1,0 +1,215 @@
+name: Build & Release Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing GitHub Release tag to attach builds to (e.g. v1.0.0)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (RecoverX.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Download & stage TestDisk / PhotoRec 7.2 for Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Url = "https://www.cgsecurity.org/testdisk-7.2.win64.zip"
+          $ExpectedSha = "E97E203CE77B6B1A3A37D01BECCF069DC6C4632B579FFBB82AE739CDDA229F38"
+          $ZipPath = Join-Path $env:RUNNER_TEMP "testdisk-7.2.win64.zip"
+          $ExtractDir = Join-Path $env:RUNNER_TEMP "testdisk-extract"
+
+          Invoke-WebRequest -Uri $Url -OutFile $ZipPath
+          $ActualSha = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToUpper()
+          if ($ActualSha -ne $ExpectedSha) {
+            throw "SHA-256 mismatch for testdisk-7.2.win64.zip: got $ActualSha, expected $ExpectedSha"
+          }
+
+          if (Test-Path $ExtractDir) { Remove-Item -Recurse -Force $ExtractDir }
+          Expand-Archive -Path $ZipPath -DestinationPath $ExtractDir -Force
+
+          $SrcRoot = Get-ChildItem -Path $ExtractDir -Recurse -Filter "photorec_win.exe" |
+            Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $SrcRoot) {
+            throw "photorec_win.exe not found inside extracted TestDisk archive"
+          }
+
+          New-Item -ItemType Directory -Force -Path "packaging\bin" | Out-Null
+          Copy-Item (Join-Path $SrcRoot "photorec_win.exe") "packaging\bin\" -Force
+          Copy-Item (Join-Path $SrcRoot "testdisk_win.exe") "packaging\bin\" -Force
+
+          $SkipDllPatterns = @("Qt5*.dll", "d3dcompiler_*.dll", "libEGL*.dll", "libGLES*.dll", "opengl32sw.dll")
+          Get-ChildItem -Path $SrcRoot -Filter "*.dll" | ForEach-Object {
+            $name = $_.Name
+            $skip = $false
+            foreach ($pat in $SkipDllPatterns) {
+              if ($name -like $pat) { $skip = $true; break }
+            }
+            if (-not $skip) {
+              Copy-Item $_.FullName "packaging\bin\" -Force
+            }
+          }
+
+          Get-ChildItem -Path $SrcRoot -Filter "COPYING*" | ForEach-Object {
+            Copy-Item $_.FullName "packaging\bin\" -Force
+          }
+
+          Write-Host "Staged packaging\bin contents:"
+          Get-ChildItem "packaging\bin" | Select-Object Name, Length
+
+      - name: Build RecoverX.exe
+        shell: pwsh
+        env:
+          PYTHON: python
+          PYINSTALLER: pyinstaller
+        run: .\packaging\build_windows.ps1
+
+      - name: Smoke-test bundled RecoverX.exe and PhotoRec
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Test-Path "dist\RecoverX\RecoverX.exe")) {
+            throw "dist\RecoverX\RecoverX.exe was not produced"
+          }
+          $PhotorecBin = Get-ChildItem -Path "dist\RecoverX" -Recurse -Filter "photorec_win.exe" |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $PhotorecBin) {
+            throw "Bundled photorec_win.exe missing from dist\RecoverX"
+          }
+          Write-Host "Found bundled PhotoRec: $PhotorecBin"
+          & $PhotorecBin /version
+
+      - name: Package Windows ZIP and SHA-256
+        id: pkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $VerLine = Get-Content "recoverx\__init__.py" | Select-String -Pattern '__version__\s*=\s*"([^"]+)"'
+          $Version = if ($VerLine) { $VerLine.Matches[0].Groups[1].Value } else { "1.0.0" }
+          $ZipName = "RecoverX-$Version-Windows.zip"
+          $ZipPath = Join-Path "dist" $ZipName
+          $ShaPath = "$ZipPath.sha256"
+
+          if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
+          Compress-Archive -Path "dist\RecoverX" -DestinationPath $ZipPath -CompressionLevel Optimal
+          $Hash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLower()
+          "$Hash  $ZipName" | Set-Content -Path $ShaPath -Encoding ASCII
+
+          "zip_path=$ZipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_path=$ShaPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Get-Content $ShaPath
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RecoverX-Windows
+          path: |
+            ${{ steps.pkg.outputs.zip_path }}
+            ${{ steps.pkg.outputs.sha_path }}
+
+      - name: Attach Windows build to GitHub Release (if tag exists)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.release_tag }}
+          ZIP_PATH: ${{ steps.pkg.outputs.zip_path }}
+          SHA_PATH: ${{ steps.pkg.outputs.sha_path }}
+        run: |
+          if (-not $env:TAG) {
+            Write-Host "No release_tag specified; skipping release upload."
+            exit 0
+          }
+          $prevErr = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          gh release view "$env:TAG" *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevErr
+          if (-not $exists) {
+            Write-Host "GitHub Release '$env:TAG' does not exist yet; skipping release upload."
+            exit 0
+          }
+          gh release upload "$env:TAG" "$env:ZIP_PATH" "$env:SHA_PATH" --clobber
+
+  build-macos:
+    name: macOS (RecoverX.dmg)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install TestDisk / PhotoRec via Homebrew
+        run: brew install testdisk
+
+      - name: Install Python build dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Build RecoverX.app and .dmg
+        env:
+          PYTHON: python3
+          PYINSTALLER: pyinstaller
+        run: ./packaging/build_macos.sh
+
+      - name: Generate DMG SHA-256
+        id: pkg
+        run: |
+          DMG_PATH="$(ls dist/RecoverX-*-macOS.dmg | head -n 1)"
+          DMG_NAME="$(basename "$DMG_PATH")"
+          (cd dist && shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256")
+          echo "dmg_path=$DMG_PATH" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${DMG_PATH}.sha256" >> "$GITHUB_OUTPUT"
+          cat "${DMG_PATH}.sha256"
+
+      - name: Upload macOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RecoverX-macOS
+          path: |
+            ${{ steps.pkg.outputs.dmg_path }}
+            ${{ steps.pkg.outputs.sha_path }}
+
+      - name: Attach macOS build to GitHub Release (if tag exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.release_tag }}
+          DMG_PATH: ${{ steps.pkg.outputs.dmg_path }}
+          SHA_PATH: ${{ steps.pkg.outputs.sha_path }}
+        run: |
+          if [ -z "$TAG" ]; then
+            echo "No release_tag specified; skipping release upload."
+            exit 0
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release '$TAG' does not exist yet; skipping release upload."
+            exit 0
+          fi
+          gh release upload "$TAG" "$DMG_PATH" "$SHA_PATH" --clobber
