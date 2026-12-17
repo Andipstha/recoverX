@@ -38,6 +38,7 @@ def applescript_quote(value):
 
 
 def open_in_terminal(command):
-    """Run a shell command in a new Terminal window."""
-    script = "tell application \"Terminal\" to do script " + applescript_quote(command)
-    subprocess.Popen(["osascript", "-e", script, "-e", "tell application \"Terminal\" to activate"])
+    """Run a shell command in the platform terminal window."""
+    from .platform import open_in_terminal as _platform_open_in_terminal
+
+    _platform_open_in_terminal(command)

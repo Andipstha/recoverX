@@ -7,7 +7,6 @@ import io
 import os
 import shutil
 import struct
-import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -15,6 +14,8 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QThread, Signal
+
+from .platform import render_raw_fallback
 
 STANDARD_IMAGE_EXTS = frozenset({"jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff"})
 RAW_IMAGE_EXTS = frozenset({"arw", "cr2", "cr3", "nef", "dng", "raf", "orf", "rw2", "pef", "srw", "heic", "heif"})
@@ -381,13 +382,8 @@ def get_preview_path(path: str, max_px: int = 240, cache_dir: Optional[str] = No
                         img.close()
                 except Exception:
                     rendered = False
-            if not rendered and os.path.isfile("/usr/bin/sips"):
-                res = subprocess.run(
-                    ["/usr/bin/sips", "-s", "format", "jpeg", "-Z", str(max_px), path, "--out", tmp_path],
-                    capture_output=True,
-                    timeout=15,
-                )
-                rendered = res.returncode == 0 and os.path.isfile(tmp_path) and os.path.getsize(tmp_path) > 0
+            if not rendered:
+                rendered = render_raw_fallback(path, max_px, tmp_path)
         else:
             img = Image.open(path)
             _save_pillow_jpeg(img, max_px, tmp_path)

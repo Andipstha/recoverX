@@ -30,6 +30,9 @@ htmlcov/
 build/
 dist/
 *.spec
+!packaging/RecoverX.spec
+packaging/assets/*.iconset/
+packaging/bin/
 *.app/
 *.pkg
 

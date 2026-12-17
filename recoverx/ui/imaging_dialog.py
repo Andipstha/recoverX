@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -17,6 +16,7 @@ from ..disks import Disk, get_disk, mount_disk, unmount_disk
 from ..imaging import (
     DestinationError, ImagingJob, check_destination, clear_volume_cache, default_image_name,
 )
+from ..platform import is_macos, open_permission_settings
 from ..utils import human_duration, human_size
 from .styles import DARK_STYLE
 from .widgets import Card, KeyValueGrid, Pill, label, set_role
@@ -154,10 +154,13 @@ class ImagingDialog(QDialog):
         self.confirm_line.textChanged.connect(self._validate)
         self.conf_card.add(self.confirm_line)
         self.unmount_box = QCheckBox("Unmount the disk's volumes first  (recommended · does not write to the disk)")
-        self.unmount_box.setChecked(True)
+        self.unmount_box.setChecked(is_macos())
         self.conf_card.add(self.unmount_box)
         self.remount_box = QCheckBox("Remount when finished  (macOS may then write metadata to the disk)")
         self.conf_card.add(self.remount_box)
+        if not is_macos():
+            self.unmount_box.setVisible(False)
+            self.remount_box.setVisible(False)
         root.addWidget(self.conf_card)
 
         # Progress (hidden until started)
@@ -258,11 +261,13 @@ class ImagingDialog(QDialog):
             self._validate()
             return
 
-        pw = _PasswordDialog(self.disk.raw, self).password()
-        if not pw:
-            return
+        pw = ""
+        if is_macos():
+            pw = _PasswordDialog(self.disk.raw, self).password() or ""
+            if not pw:
+                return
 
-        if self.unmount_box.isChecked():
+        if is_macos() and self.unmount_box.isChecked():
             try:
                 unmount_disk(self.disk.id)
             except Exception as exc:  # noqa: BLE001
@@ -394,7 +399,7 @@ class ImagingDialog(QDialog):
         box.addButton("Close", QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() == open_btn:
-            subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"])
+            open_permission_settings()
 
     def _cancel(self):
         if not self.job:

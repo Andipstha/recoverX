@@ -27,9 +27,17 @@ import time
 from datetime import datetime, timezone
 
 SOURCE_RE = re.compile(r"^/dev/rdisk\d+$")
+WIN_SOURCE_RE = re.compile(r"^\\\\\.\\PhysicalDrive\d+$", re.IGNORECASE)
 CHUNK_SIZE = 4 * 1024 * 1024
 STATUS_INTERVAL = 0.25
 FATAL_ERRNOS = {errno.ENXIO, errno.ENODEV, errno.ENOENT}
+
+
+def is_valid_source(path, platform_name=None):
+    plat = platform_name or sys.platform
+    if plat == "win32":
+        return bool(WIN_SOURCE_RE.match(path))
+    return bool(SOURCE_RE.match(path))
 
 
 class CancelledBeforeStart(Exception):
@@ -64,7 +72,8 @@ class Status:
         tmp = self.path + ".tmp"
         with open(tmp, "w") as fh:
             json.dump(self.data, fh)
-        os.chmod(tmp, 0o644)
+        if sys.platform != "win32":
+            os.chmod(tmp, 0o644)
         os.replace(tmp, self.path)
 
 
@@ -80,6 +89,8 @@ def parse_args(argv):
     p.add_argument("--source", required=True)
     p.add_argument("--dest", default=None)
     p.add_argument("--socket", default=None)
+    p.add_argument("--tcp-port", type=int, default=None)
+    p.add_argument("--tcp-token", default=None)
     p.add_argument("--size", type=int, required=True)
     p.add_argument("--block-size", type=int, default=512)
     p.add_argument("--progress", required=True)
@@ -91,25 +102,32 @@ def parse_args(argv):
 
 
 def validate(args):
-    if not SOURCE_RE.match(args.source):
-        raise ValueError(f"Refusing source {args.source!r}: must be /dev/rdiskN")
-    if bool(args.dest) == bool(args.socket):
-        raise ValueError("Specify exactly one of --dest or --socket")
+    if not is_valid_source(args.source):
+        expected = r"\\.\PhysicalDriveN" if sys.platform == "win32" else "/dev/rdiskN"
+        raise ValueError(f"Refusing source {args.source!r}: must be {expected}")
+    modes = sum(bool(x) for x in (args.dest, args.socket, args.tcp_port))
+    if modes != 1:
+        raise ValueError("Specify exactly one of --dest, --socket, or --tcp-port")
     if args.dest is not None:
         dest = args.dest
         if not os.path.isabs(dest):
             raise ValueError("Destination must be an absolute path")
-        if os.path.realpath(dest).startswith("/dev/"):
+        if os.path.realpath(dest).startswith("/dev/") or dest.startswith("\\\\.\\"):
             raise ValueError("Destination must not be a device node")
         if not os.path.isdir(os.path.dirname(dest)):
             raise ValueError("Destination folder does not exist")
         if os.path.lexists(dest):
             raise ValueError("Destination file already exists")
-    else:
+    elif args.socket is not None:
         if not os.path.isabs(args.socket):
             raise ValueError("Socket path must be an absolute path")
         if not os.path.exists(args.socket):
             raise ValueError("Destination socket does not exist")
+    else:
+        if not (1 <= args.tcp_port <= 65535):
+            raise ValueError("Invalid TCP port")
+        if not args.tcp_token:
+            raise ValueError("Missing TCP authentication token")
     if args.size <= 0:
         raise ValueError("Invalid source size")
     if args.block_size <= 0 or args.size % args.block_size:
@@ -156,7 +174,7 @@ def main(argv=None):
                     raise
                 data = b""
             if len(data) != block:
-                if not data and not os.path.exists(args.source):
+                if not data and not args.source.startswith("\\\\.\\") and not os.path.exists(args.source):
                     raise OSError(errno.ENXIO, "Source device disconnected")
                 data = b"\0" * block
                 record_bad(p, block)
@@ -169,10 +187,18 @@ def main(argv=None):
         if os.path.exists(args.cancel):
             raise CancelledBeforeStart()
 
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
+            except Exception:
+                pass
+
+        o_bin = getattr(os, "O_BINARY", 0)
         try:
-            src = os.open(args.source, os.O_RDONLY)
+            src = os.open(args.source, os.O_RDONLY | o_bin)
         except OSError as exc:
-            if exc.errno == errno.EPERM:
+            if exc.errno == errno.EPERM and sys.platform == "darwin":
                 error_code = "full_disk_access"
                 raise PermissionError(
                     f"Permission denied opening {args.source}: macOS Full Disk Access is required."
@@ -185,8 +211,16 @@ def main(argv=None):
             except OSError:
                 pass
             sock.connect(args.socket)
+        elif args.tcp_port:
+            sock = socket.create_connection(("127.0.0.1", args.tcp_port), timeout=15)
+            sock.settimeout(None)
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 2 * 1024 * 1024)
+            except OSError:
+                pass
+            sock.sendall((args.tcp_token + "\n").encode("ascii"))
         else:
-            dst = os.open(args.dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            dst = os.open(args.dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | o_bin, 0o644)
             created.append(args.dest)
         status.update(state="imaging")
 
@@ -253,6 +287,12 @@ def main(argv=None):
                 sock.close()
             except OSError:
                 pass
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+            except Exception:
+                pass
 
     digest = sha.hexdigest() if state == "completed" else None
     final_image = args.dest if (args.dest and args.dest in created) else None
@@ -296,7 +336,7 @@ def main(argv=None):
             with open(sha_path, "w") as fh:
                 fh.write(f"{digest}  {os.path.basename(final_image)}\n")
             side_files.append(sha_path)
-        if args.uid is not None and args.gid is not None:
+        if sys.platform != "win32" and args.uid is not None and args.gid is not None:
             for path in side_files:
                 try:
                     os.chown(path, args.uid, args.gid)

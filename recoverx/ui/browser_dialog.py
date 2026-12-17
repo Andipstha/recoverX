@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import collections
 import os
-import subprocess
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Set
@@ -24,6 +23,7 @@ from ..browser import (
     ExportWorker, ImageMeta, RecoveredFile, SMALL_FILE_THRESHOLD, default_cache_dir,
     extract_metadata, get_preview_path, is_previewable, scan_recovered_folder,
 )
+from ..platform import is_macos, open_path, reveal_path
 from ..utils import human_size
 from .preview_dialog import PreviewDialog
 from .styles import (
@@ -441,7 +441,7 @@ class ExportDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         self.open_btn = QPushButton("Open export folder")
-        self.open_btn.clicked.connect(lambda: subprocess.Popen(["open", self.dest_dir]))
+        self.open_btn.clicked.connect(lambda: open_path(self.dest_dir))
         self.open_btn.setVisible(False)
         buttons.addWidget(self.open_btn)
         buttons.addStretch()
@@ -703,7 +703,7 @@ class BrowserDialog(QDialog):
 
         act2 = QHBoxLayout()
         act2.setSpacing(8)
-        self.finder_btn = QPushButton("Reveal in Finder")
+        self.finder_btn = QPushButton("Reveal in Finder" if is_macos() else "Show in Explorer")
         self.finder_btn.clicked.connect(self._reveal_current)
         self.open_ext_btn = QPushButton("Open")
         self.open_ext_btn.clicked.connect(self._open_current_external)
@@ -945,11 +945,11 @@ class BrowserDialog(QDialog):
 
     def _reveal_current(self):
         if self._current_rf:
-            subprocess.Popen(["open", "-R", self._current_rf.path])
+            reveal_path(self._current_rf.path)
 
     def _open_current_external(self):
         if self._current_rf:
-            subprocess.Popen(["open", self._current_rf.path])
+            open_path(self._current_rf.path)
 
     def eventFilter(self, obj, event):
         if obj is self.grid_view and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Space:

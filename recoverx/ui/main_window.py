@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 import shlex
-import shutil
-import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
@@ -16,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..disks import list_external_disks
+from ..platform import find_tool, is_macos, open_path
 from ..utils import human_size, open_in_terminal
 from .browser_dialog import BrowserDialog
 from .imaging_dialog import ImagingDialog
@@ -436,14 +435,19 @@ class MainWindow(QMainWindow):
 
     # ================================================================== Engines
     def check_engines(self):
-        p = shutil.which("photorec")
-        t = shutil.which("testdisk")
+        p = find_tool("photorec")
+        t = find_tool("testdisk")
         self.photorec_path = p
         self.testdisk_path = t
         self.photorec_pill.set("●  PhotoRec installed" if p else "○  PhotoRec missing", "ok" if p else "error")
         self.testdisk_pill.set("●  TestDisk installed" if t else "○  TestDisk missing", "ok" if t else "error")
         if not (p and t):
-            self.engine_hint.setText("Install the engines with:  brew install testdisk")
+            hint = (
+                "Install the engines with:  brew install testdisk"
+                if is_macos()
+                else "Download TestDisk/PhotoRec from cgsecurity.org or bundle alongside RecoverX."
+            )
+            self.engine_hint.setText(hint)
             set_role(self.engine_hint, "warn")
         elif not self.image_path:
             self.engine_hint.setText("Select or create a disk image to enable recovery.")
@@ -485,7 +489,7 @@ class MainWindow(QMainWindow):
     def open_last_recovery_folder(self):
         job_dir = (self.last_recovery or {}).get("job_dir")
         if job_dir and os.path.isdir(job_dir):
-            subprocess.Popen(["open", job_dir])
+            open_path(job_dir)
 
     def open_last_recovery_browser(self):
         job_dir = (self.last_recovery or {}).get("job_dir")

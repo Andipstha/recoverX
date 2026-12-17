@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
-import pty
 import re
 import select
 import shutil
@@ -13,7 +11,6 @@ import signal
 import struct
 import subprocess
 import tempfile
-import termios
 import threading
 import time
 from dataclasses import dataclass
@@ -21,8 +18,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
+try:
+    import fcntl
+    import pty
+    import termios
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+    pty = None  # type: ignore[assignment]
+    termios = None  # type: ignore[assignment]
+
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .platform import find_tool, is_macos, is_windows
 from .utils import human_size
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b[=>]")
@@ -202,7 +209,7 @@ def inspect_image_partitions(image_path: str, photorec_path: Optional[str] = Non
         sector_size=sector_size,
         is_whole=True,
     )
-    binary = photorec_path or shutil.which("photorec")
+    binary = photorec_path or find_tool("photorec")
     if not binary or not os.path.isfile(image_path):
         return [whole]
 
@@ -366,12 +373,28 @@ def find_resumable_sessions(output_root: str, image_path: str) -> List[Resumable
     return sessions
 
 
-class _PtyReader(threading.Thread):
-    """Reads PhotoRec's ncurses PTY output and extracts live pass, sector, ETA, and file counts."""
+def _extract_progress_fields(text_tail: str) -> dict:
+    out = {}
+    for m in _PASS_RE.finditer(text_tail):
+        out["pass_num"] = int(m.group(1))
+    for m in _SECTOR_PROG_RE.finditer(text_tail):
+        out["sector_done"] = int(m.group(1))
+        out["sector_total"] = int(m.group(2))
+    for m in _ETA_RE.finditer(text_tail):
+        h, mins, s = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        out["eta_seconds"] = h * 3600 + mins * 60 + s
+    for m in _FILES_RE.finditer(text_tail):
+        out["files_found"] = int(m.group(1))
+    return out
 
-    def __init__(self, master_fd: int, auto_resume: bool = False):
+
+class _OutputReader(threading.Thread):
+    """Reads PhotoRec's PTY or stdout stream and extracts live pass, sector, ETA, and file counts."""
+
+    def __init__(self, read_fd: int, write_fd: Optional[int] = None, auto_resume: bool = False):
         super().__init__(daemon=True)
-        self.master_fd = master_fd
+        self.read_fd = read_fd
+        self.write_fd = read_fd if write_fd is None else write_fd
         self.auto_resume = auto_resume
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -399,50 +422,45 @@ class _PtyReader(threading.Thread):
         raw_tail = b""
         text_tail = ""
         while not self._stop_event.is_set():
+            if not is_windows():
+                try:
+                    r, _, _ = select.select([self.read_fd], [], [], 0.15)
+                except (OSError, ValueError):
+                    break
+                if not r:
+                    continue
             try:
-                r, _, _ = select.select([self.master_fd], [], [], 0.15)
-            except (OSError, ValueError):
-                break
-            if not r:
-                continue
-            try:
-                chunk = os.read(self.master_fd, 16384)
+                chunk = os.read(self.read_fd, 16384)
             except OSError:
                 break
             if not chunk:
                 break
 
-            if self.auto_resume and not self._sent_resume:
+            if self.auto_resume and not self._sent_resume and self.write_fd is not None:
                 raw_tail = (raw_tail + chunk)[-4096:]
                 if b"Continue previous session" in raw_tail:
                     try:
-                        os.write(self.master_fd, b"y")
+                        os.write(self.write_fd, b"y\n" if is_windows() else b"y")
                         self._sent_resume = True
                     except OSError:
                         pass
-            elif b"No hard disk found" in chunk:
+            elif b"No hard disk found" in chunk and self.write_fd is not None:
                 try:
-                    os.write(self.master_fd, b"\r")
+                    os.write(self.write_fd, b"\r\n" if is_windows() else b"\r")
                 except OSError:
                     pass
 
             cleaned = _ANSI_RE.sub("\n", chunk.decode("utf-8", "replace")).replace("\r", "\n")
             text_tail = (text_tail + cleaned)[-8192:]
-            with self._lock:
-                for m in _PASS_RE.finditer(text_tail):
-                    self.pass_num = int(m.group(1))
-                for m in _SECTOR_PROG_RE.finditer(text_tail):
-                    self.sector_done = int(m.group(1))
-                    self.sector_total = int(m.group(2))
-                for m in _ETA_RE.finditer(text_tail):
-                    h, mins, s = int(m.group(1)), int(m.group(2)), int(m.group(3))
-                    self.eta_seconds = h * 3600 + mins * 60 + s
-                for m in _FILES_RE.finditer(text_tail):
-                    self.files_found = int(m.group(1))
+            fields = _extract_progress_fields(text_tail)
+            if fields:
+                with self._lock:
+                    for k, v in fields.items():
+                        setattr(self, k, v)
 
 
 class PhotoRecJob(QObject):
-    """Runs PhotoRec inside a dedicated PTY session and streams progress/results to the UI."""
+    """Runs PhotoRec and streams live progress/results to the UI."""
 
     progress = Signal(dict)
     finished = Signal(dict)
@@ -452,7 +470,7 @@ class PhotoRecJob(QObject):
         self.config = config
         self.proc: Optional[subprocess.Popen] = None
         self.master_fd: Optional[int] = None
-        self.reader: Optional[_PtyReader] = None
+        self.reader: Optional[_OutputReader] = None
         self.job_dir: Optional[str] = None
         self._link_dir: Optional[str] = None
         self.cancel_requested = False
@@ -500,9 +518,10 @@ class PhotoRecJob(QObject):
             pass
 
     def start(self):
-        photorec_path = shutil.which("photorec")
+        photorec_path = find_tool("photorec")
         if not photorec_path:
-            raise RecoveryError("PhotoRec not found. Install it with: brew install testdisk")
+            hint = "Install it with: brew install testdisk" if is_macos() else "Download TestDisk/PhotoRec from cgsecurity.org."
+            raise RecoveryError(f"PhotoRec not found. {hint}")
         check_recovery_destination(self.config.image_path, self.config.output_root)
 
         resuming = bool(self.config.resume_job_dir)
@@ -514,28 +533,23 @@ class PhotoRecJob(QObject):
             self._fallback_total_sectors = 0
 
         scan_image = self.config.image_path
-        if resuming and " " in scan_image:
+        if resuming and " " in scan_image and not is_windows():
             # PhotoRec's photorec.ses parser splits line 1 on spaces; use a space-free symlink.
             self._link_dir = tempfile.mkdtemp(prefix="rx-src-", dir="/tmp")
             link_path = os.path.join(self._link_dir, "image.img")
             os.symlink(os.path.realpath(scan_image), link_path)
             scan_image = link_path
 
+        prefix = ["/usr/bin/caffeinate", "-i"] if is_macos() else []
         if resuming:
             ses_path = os.path.join(self.job_dir, "photorec.ses")
             if not os.path.isfile(ses_path):
                 raise RecoveryError("Session file photorec.ses is missing; cannot resume.")
             _prepare_session_for_resume(ses_path, scan_image)
-            cmd = [
-                "/usr/bin/caffeinate", "-i", photorec_path,
-                "/log", "/d", recup_base, scan_image,
-            ]
+            cmd = prefix + [photorec_path, "/log", "/d", recup_base, scan_image]
         else:
             pr_cmd = build_photorec_command(self.config)
-            cmd = [
-                "/usr/bin/caffeinate", "-i", photorec_path,
-                "/log", "/d", recup_base, "/cmd", scan_image, pr_cmd,
-            ]
+            cmd = prefix + [photorec_path, "/log", "/d", recup_base, "/cmd", scan_image, pr_cmd]
 
         self._started_mono = time.monotonic()
         self._started_iso = datetime.now(timezone.utc).isoformat()
@@ -552,29 +566,48 @@ class PhotoRecJob(QObject):
             "state": "running",
         })
 
-        master, slave = pty.openpty()
-        try:
-            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 120, 0, 0))
-        except OSError:
-            pass
-
-        env = {**os.environ, "TERM": "xterm-256color"}
-        try:
+        if pty is not None and not is_windows():
+            master, slave = pty.openpty()
+            try:
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 120, 0, 0))
+            except OSError:
+                pass
+            env = {**os.environ, "TERM": "xterm-256color"}
+            try:
+                self.proc = subprocess.Popen(
+                    cmd,
+                    cwd=self.job_dir,
+                    stdin=slave,
+                    stdout=slave,
+                    stderr=slave,
+                    close_fds=True,
+                    start_new_session=True,
+                    env=env,
+                )
+            finally:
+                os.close(slave)
+            self.master_fd = master
+            self.reader = _OutputReader(master, master, auto_resume=resuming)
+        else:
+            flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
             self.proc = subprocess.Popen(
                 cmd,
                 cwd=self.job_dir,
-                stdin=slave,
-                stdout=slave,
-                stderr=slave,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 close_fds=True,
-                start_new_session=True,
-                env=env,
+                creationflags=flags,
             )
-        finally:
-            os.close(slave)
+            if resuming and self.proc.stdin is not None:
+                try:
+                    self.proc.stdin.write(b"y\n")
+                    self.proc.stdin.flush()
+                except OSError:
+                    pass
+            write_fd = self.proc.stdin.fileno() if self.proc.stdin is not None else None
+            self.reader = _OutputReader(self.proc.stdout.fileno(), write_fd, auto_resume=resuming)
 
-        self.master_fd = master
-        self.reader = _PtyReader(master, auto_resume=resuming)
         self.reader.start()
         _active_recovery_jobs.add(self)
         self.progress.emit({
@@ -595,7 +628,10 @@ class PhotoRecJob(QObject):
         self.cancel_requested = True
         if self.proc is not None and self.proc.poll() is None:
             try:
-                os.killpg(self.proc.pid, signal.SIGTERM)
+                if is_windows():
+                    self.proc.terminate()
+                else:
+                    os.killpg(self.proc.pid, signal.SIGTERM)
             except (ProcessLookupError, OSError):
                 pass
 

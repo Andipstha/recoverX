@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from typing import Callable, List, Optional, Set
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -12,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..browser import ImageMeta, RecoveredFile, extract_metadata, get_preview_path, is_previewable
+from ..platform import is_macos, open_path, reveal_path
 from ..utils import human_size
 from .styles import DARK_STYLE
 from .widgets import Pill, label
@@ -140,9 +140,9 @@ class PreviewDialog(QDialog):
         bot.addWidget(self.next_btn)
         bot.addStretch()
 
-        self.finder_btn = QPushButton("Reveal in Finder")
+        self.finder_btn = QPushButton("Reveal in Finder" if is_macos() else "Show in Explorer")
         self.finder_btn.clicked.connect(self._reveal_in_finder)
-        self.open_btn = QPushButton("Open in Preview")
+        self.open_btn = QPushButton("Open in Preview" if is_macos() else "Open externally")
         self.open_btn.clicked.connect(self._open_externally)
         self.close_btn = QPushButton("Close")
         self.close_btn.clicked.connect(self.accept)
@@ -189,7 +189,7 @@ class PreviewDialog(QDialog):
         can_img = is_previewable(rf.ext)
         for b in (self.zoom_out_btn, self.zoom_fit_btn, self.zoom_100_btn, self.zoom_in_btn):
             b.setEnabled(can_img)
-        self.open_btn.setText("Open in Preview" if can_img else "Open externally")
+        self.open_btn.setText(("Open in Preview" if is_macos() else "Open externally") if can_img else "Open externally")
 
         if can_img:
             self.image_label.setPixmap(QPixmap())
@@ -297,10 +297,10 @@ class PreviewDialog(QDialog):
             super().keyPressEvent(event)
 
     def _reveal_in_finder(self):
-        subprocess.Popen(["open", "-R", self._current_file().path])
+        reveal_path(self._current_file().path)
 
     def _open_externally(self):
-        subprocess.Popen(["open", self._current_file().path])
+        open_path(self._current_file().path)
 
     def _wait_workers(self):
         for w in [self._worker, *self._stale_workers]:

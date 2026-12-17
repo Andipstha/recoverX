@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from typing import Dict, Optional
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -16,6 +15,7 @@ from ..recovery import (
     FORMAT_OPTIONS, PRESETS, PhotoRecJob, RecoveryConfig, RecoveryError, ResumableSession,
     check_recovery_destination, find_resumable_sessions, inspect_image_partitions,
 )
+from ..platform import open_path
 from ..utils import human_duration, human_size
 from .browser_dialog import BrowserDialog
 from .styles import DARK_STYLE
@@ -580,7 +580,7 @@ class RecoveryDialog(QDialog):
 
     def _open_output_folder(self):
         if self._last_job_dir and os.path.isdir(self._last_job_dir):
-            subprocess.Popen(["open", self._last_job_dir])
+            open_path(self._last_job_dir)
 
     def _open_browser(self):
         if self._last_job_dir and os.path.isdir(self._last_job_dir):

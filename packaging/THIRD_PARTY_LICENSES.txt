@@ -1,0 +1,16 @@
+RecoverX Third-Party Software Notices
+====================================
+
+1. TestDisk & PhotoRec
+   Copyright (C) Christophe Grenier <grenier@cgsecurity.org>
+   https://www.cgsecurity.org/
+   License: GNU General Public License v2 or later (GPL-2.0-or-later)
+   Full GPLv2 text is included alongside this notice (TESTDISK_COPYING) when bundled.
+
+2. PySide6 / Qt for Python
+   Copyright (C) The Qt Company Ltd.
+   License: GNU Lesser General Public License v3 (LGPL-3.0)
+
+3. Pillow (PIL Fork)
+   Copyright (C) Jeffrey A. Clark (Alex) and contributors
+   License: HPND (Historical Permission Notice and Disclaimer)
