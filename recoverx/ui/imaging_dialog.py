@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar,
-    QPushButton, QVBoxLayout,
+    QApplication, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLineEdit, QMessageBox,
+    QProgressBar, QPushButton, QVBoxLayout,
 )
 
 from ..disks import Disk, get_disk, mount_disk, unmount_disk
@@ -195,6 +196,10 @@ class ImagingDialog(QDialog):
         self.cancel_btn.clicked.connect(self._cancel)
         self.cancel_btn.setVisible(False)
         buttons.addWidget(self.cancel_btn)
+        self.copy_sha_btn = QPushButton("Copy SHA-256")
+        self.copy_sha_btn.clicked.connect(self._copy_sha256)
+        self.copy_sha_btn.setVisible(False)
+        buttons.addWidget(self.copy_sha_btn)
         self.use_btn = QPushButton("Use as recovery source  →")
         self.use_btn.setObjectName("primary")
         self.use_btn.clicked.connect(self.accept)
@@ -204,7 +209,7 @@ class ImagingDialog(QDialog):
         self.start_btn.setObjectName("primary")
         self.start_btn.clicked.connect(self._start)
         buttons.addWidget(self.start_btn)
-        for b in (self.close_btn, self.cancel_btn, self.use_btn, self.start_btn):
+        for b in (self.close_btn, self.cancel_btn, self.copy_sha_btn, self.use_btn, self.start_btn):
             b.setMinimumHeight(38)
             b.setCursor(Qt.PointingHandCursor)
         root.addLayout(buttons)
@@ -281,7 +286,9 @@ class ImagingDialog(QDialog):
         target = self._target_path()
         self.start_btn.setVisible(False)
         self.close_btn.setVisible(False)
+        self.copy_sha_btn.setVisible(False)
         self.use_btn.setVisible(False)
+        self.result_sha256 = None
         self.cancel_btn.setVisible(True)
         self.cancel_btn.setEnabled(True)
         self.progress.setValue(0)
@@ -329,15 +336,17 @@ class ImagingDialog(QDialog):
         self.close_btn.setVisible(True)
         self.job = None
 
-        if self.remount_box.isChecked() or (self.unmount_box.isChecked() and state != "completed"):
-            # Remount on request, or after a failed/cancelled run so the user isn't left with a hidden disk.
+        if is_macos() and self.remount_box.isChecked():
             try:
                 mount_disk(self.disk.id)
             except Exception:  # noqa: BLE001
                 pass
 
+        unmounted_kept = is_macos() and self.unmount_box.isChecked() and not self.remount_box.isChecked()
+
         if state == "completed":
             self.result_image = st.get("image")
+            self.result_sha256 = st.get("sha256")
             bad = st.get("bad_sectors", 0)
             self.progress.setValue(1000)
             set_role(self.progress, "ok")
@@ -345,12 +354,16 @@ class ImagingDialog(QDialog):
             self.state_pill.set(
                 "●  Completed" + (f" · {bad} unreadable" if bad else ""), "warn" if bad else "ok"
             )
+            extra = "\nSource disk left unmounted to protect it from writes — safe to eject." if unmounted_kept else ""
             self.stats.setText(
-                f"SHA-256  {st.get('sha256')}"
+                f"SHA-256  {self.result_sha256}"
                 + (f"\n{bad} unreadable sector(s) were zero-filled — see the .log.json file." if bad else "")
+                + extra
             )
             set_role(self.stats, None)
             self.target_label.setText(self.result_image or "")
+            self.copy_sha_btn.setText("Copy SHA-256")
+            self.copy_sha_btn.setVisible(bool(self.result_sha256))
             self.use_btn.setVisible(True)
             self.use_btn.setDefault(True)
         else:
@@ -366,6 +379,8 @@ class ImagingDialog(QDialog):
                 text = st.get("error") or "Unknown error."
                 if st.get("image"):
                     text += f"\n\nPartial image kept at:\n{st.get('image')}"
+            if unmounted_kept and state in ("cancelled", "failed"):
+                text += "\n\nThe source disk remains unmounted to avoid macOS writes."
             self._show_setup(True)
             self.start_btn.setVisible(True)
             self.name_line.setText(default_image_name(self.disk))
@@ -383,17 +398,26 @@ class ImagingDialog(QDialog):
         if self.close_when_done:
             self.reject()
 
+    def _copy_sha256(self):
+        if not getattr(self, "result_sha256", None):
+            return
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(self.result_sha256)
+            self.copy_sha_btn.setText("Copied")
+            QTimer.singleShot(1600, lambda: self.copy_sha_btn.setText("Copy SHA-256"))
+
     def _show_full_disk_access_help(self):
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle("Full Disk Access required")
         box.setText(f"macOS blocked reading {self.disk.raw}.")
+        host_app = "RecoverX.app" if getattr(sys, "frozen", False) else "your Terminal / IDE app"
         box.setInformativeText(
-            "On macOS, reading raw disk devices (/dev/rdiskN) requires Full Disk Access "
-            "for the terminal or IDE app running RecoverX.\n\n"
+            f"On macOS, reading raw disk devices (/dev/rdiskN) requires Full Disk Access for {host_app}.\n\n"
             "1. Click 'Open Full Disk Access Settings' below.\n"
-            "2. Enable Full Disk Access for your Terminal / IDE app.\n"
-            "3. Quit and reopen that app, then run RecoverX again."
+            f"2. Enable Full Disk Access for {host_app}.\n"
+            f"3. Quit and reopen {host_app}, then try again."
         )
         open_btn = box.addButton("Open Full Disk Access Settings", QMessageBox.AcceptRole)
         box.addButton("Close", QMessageBox.RejectRole)

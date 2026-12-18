@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from ..browser import (
     ExportWorker, ImageMeta, RecoveredFile, SMALL_FILE_THRESHOLD, default_cache_dir,
-    extract_metadata, get_preview_path, is_previewable, scan_recovered_folder,
+    extract_metadata, get_preview_path, is_previewable, prune_thumb_cache, scan_recovered_folder,
 )
 from ..platform import is_macos, open_path, reveal_path
 from ..utils import human_size
@@ -560,6 +560,7 @@ class BrowserDialog(QDialog):
         self.model = _FileGridModel(self.cache_dir, self)
         self.model.selection_changed.connect(self._update_selection_ui)
         self._build()
+        threading.Thread(target=prune_thumb_cache, args=(self.cache_dir,), daemon=True).start()
         self._scan_folder(folder)
 
     # ================================================================== UI

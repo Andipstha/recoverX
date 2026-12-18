@@ -273,7 +273,7 @@ class ImagingJob(QObject):
 
         if is_macos():
             self.workdir = tempfile.mkdtemp(prefix="recoverx-", dir="/tmp")
-            os.chmod(self.workdir, 0o755)
+            os.chmod(self.workdir, 0o700)
             if getattr(sys, "frozen", False):
                 self.helper_copy = None
             else:
@@ -282,11 +282,13 @@ class ImagingJob(QObject):
                 os.chmod(self.helper_copy, 0o644)
             self.sock_path = os.path.join(self.workdir, "stream.sock")
             self.tcp_token = ""
+            self.tcp_token_file = ""
         else:
             self.workdir = tempfile.mkdtemp(prefix="recoverx-")
             self.helper_copy = None
             self.sock_path = ""
             self.tcp_token = secrets.token_hex(16)
+            self.tcp_token_file = os.path.join(self.workdir, "token")
 
         self.progress_file = os.path.join(self.workdir, "progress.json")
         self.cancel_file = os.path.join(self.workdir, "cancel")
@@ -317,7 +319,7 @@ class ImagingJob(QObject):
             "--meta", json.dumps(self.disk.to_dict()),
         ]
         if tcp_port is not None:
-            args.extend(["--tcp-port", str(tcp_port), "--tcp-token", self.tcp_token])
+            args.extend(["--tcp-port", str(tcp_port), "--tcp-token-file", self.tcp_token_file])
         else:
             args.extend(["--socket", self.sock_path])
         return args
@@ -341,6 +343,8 @@ class ImagingJob(QObject):
         self._finished_emitted = False
 
         if is_windows():
+            with open(self.tcp_token_file, "w", encoding="ascii") as tfh:
+                tfh.write(self.tcp_token)
             writer = _TcpWriter(self.image_path, self.tcp_token)
             self.writer = writer
             writer.start()
@@ -421,8 +425,12 @@ class ImagingJob(QObject):
         else:
             # UAC elevated process on Windows: wait for terminal status in progress.json.
             terminal = status is not None and status.get("state") in ("completed", "cancelled", "failed")
-            if not terminal and self.cancel_requested and (time.monotonic() - self._started_mono) > 2.0:
+            elapsed = time.monotonic() - self._started_mono
+            writer_connected = self.writer is not None and self.writer.connected
+            if not terminal and self.cancel_requested and elapsed > 2.0:
                 terminal = status is None
+            elif not terminal and status is None and not writer_connected and elapsed > 30.0:
+                terminal = True
             still_running = not terminal
 
         if still_running:
@@ -469,7 +477,10 @@ class ImagingJob(QObject):
                 error = None
             else:
                 state = "failed"
-                error = (stderr or "").strip() or "Imaging helper exited unexpectedly."
+                if self._uac_started and status is None:
+                    error = "Elevated imaging helper did not respond within 30 seconds."
+                else:
+                    error = (stderr or "").strip() or "Imaging helper exited unexpectedly."
         else:
             state = status["state"]
             error = status.get("error")
@@ -488,14 +499,14 @@ class ImagingJob(QObject):
 
         if state == "cancelled" and final_image:
             try:
-                os.remove(final_image)
-            except FileNotFoundError:
+                _retry_fs_op(lambda: os.remove(final_image))
+            except OSError:
                 pass
             final_image = None
         elif state == "failed" and final_image:
             partial = final_image + ".partial"
             try:
-                os.replace(final_image, partial)
+                _retry_fs_op(lambda: os.replace(final_image, partial))
                 final_image = partial
             except OSError:
                 pass
@@ -552,6 +563,16 @@ class ImagingJob(QObject):
             if self.writer.is_alive():
                 self.writer.join(timeout=5)
         shutil.rmtree(self.workdir, ignore_errors=True)
+
+
+def _retry_fs_op(fn, retries: int = 6, delay: float = 0.04):
+    for attempt in range(retries):
+        try:
+            return fn()
+        except PermissionError:
+            if attempt + 1 >= retries:
+                raise
+            time.sleep(delay * (attempt + 1))
 
 
 def cancel_all_jobs():

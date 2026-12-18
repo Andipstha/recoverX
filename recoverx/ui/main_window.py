@@ -453,7 +453,8 @@ class MainWindow(QMainWindow):
             self.disk_grid.set_value("Device", d.device)
             self.disk_grid.set_value("Raw device", d.raw)
             self.disk_grid.set_value("Capacity", f"{human_size(d.size)}  ({d.size:,} bytes)")
-            self.disk_grid.set_value("Write flag", "Read-only (reported by macOS)" if d.readonly else "Writable — image before recovery")
+            ro_text = "Read-only (reported by macOS)" if is_macos() else "Read-only (reported by Windows)"
+            self.disk_grid.set_value("Write flag", ro_text if d.readonly else "Writable — image before recovery")
         self.update_workflow()
 
     def open_about(self):

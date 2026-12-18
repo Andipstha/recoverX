@@ -24,6 +24,7 @@ AUDIO_EXTS = frozenset({"mp3", "wav", "flac", "aif", "aiff", "m4a", "ogg"})
 DOC_EXTS = frozenset({"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip", "rar", "7z", "sqlite"})
 
 SMALL_FILE_THRESHOLD = 100 * 1024
+THUMB_CACHE_MAX_BYTES = 250 * 1024 * 1024
 _IGNORED_NAMES = frozenset({"report.xml", "photorec.log", "photorec.ses", "job.json", ".DS_Store"})
 _IGNORED_SUFFIXES = (".sha256", ".log.json", ".partial")
 
@@ -333,6 +334,45 @@ def default_cache_dir() -> str:
     d = os.path.join(tempfile.gettempdir(), "recoverx-thumbs")
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def prune_thumb_cache(cache_dir: Optional[str] = None, max_bytes: int = THUMB_CACHE_MAX_BYTES) -> int:
+    """Evict oldest cached `.jpg` thumbnails when total size exceeds `max_bytes`. Returns deleted count."""
+    cdir = cache_dir or default_cache_dir()
+    if max_bytes <= 0 or not os.path.isdir(cdir):
+        return 0
+    entries = []
+    total = 0
+    try:
+        with os.scandir(cdir) as it:
+            for entry in it:
+                if not entry.name.endswith(".jpg") or not entry.is_file():
+                    continue
+                try:
+                    st = entry.stat()
+                except OSError:
+                    continue
+                entries.append((st.st_mtime, st.st_size, entry.path))
+                total += st.st_size
+    except OSError:
+        return 0
+
+    if total <= max_bytes:
+        return 0
+
+    target = int(max_bytes * 0.8)
+    entries.sort(key=lambda item: item[0])
+    removed = 0
+    for _mtime, size, path in entries:
+        if total <= target:
+            break
+        try:
+            os.remove(path)
+            total -= size
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def _save_pillow_jpeg(img: Image.Image, max_px: int, tmp_path: str) -> None:

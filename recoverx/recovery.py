@@ -145,13 +145,15 @@ class ResumableSession:
 
 def check_recovery_destination(image_path: str, output_root: str) -> str:
     """Validate source image and destination directory. Returns a free-space summary or raises RecoveryError."""
-    if not image_path or not os.path.isfile(image_path):
+    if not image_path:
         raise RecoveryError("Selected disk image does not exist.")
-    if os.path.realpath(image_path).startswith("/dev/"):
+    if image_path.startswith("\\\\.\\") or os.path.realpath(image_path).startswith("/dev/"):
         raise RecoveryError("RecoverX only scans disk images, never live devices.")
+    if not os.path.isfile(image_path):
+        raise RecoveryError("Selected disk image does not exist.")
     if not output_root:
         raise RecoveryError("Choose a recovery destination folder.")
-    if os.path.realpath(output_root).startswith("/dev"):
+    if output_root.startswith("\\\\.\\") or os.path.realpath(output_root).startswith("/dev"):
         raise RecoveryError("Destination cannot be a device path.")
 
     probe = os.path.abspath(output_root)
@@ -215,7 +217,7 @@ def inspect_image_partitions(image_path: str, photorec_path: Optional[str] = Non
 
     found: List[Partition] = []
     try:
-        with tempfile.TemporaryDirectory(prefix="rx-part-", dir="/tmp") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="rx-part-") as tmpdir:
             subprocess.run(
                 [binary, "/log", "/cmd", image_path, ""],
                 cwd=tmpdir,
@@ -459,6 +461,34 @@ class _OutputReader(threading.Thread):
                         setattr(self, k, v)
 
 
+class _FileCounter(threading.Thread):
+    """Periodically counts recovered files off the Qt UI thread so large scans stay responsive."""
+
+    def __init__(self, job_dir: str, interval: float = 1.2):
+        super().__init__(daemon=True)
+        self.job_dir = job_dir
+        self.interval = interval
+        self._stop_event = threading.Event()
+        self._lock = threading.Lock()
+        self._counts: Tuple[int, Dict[str, int]] = (0, {})
+
+    def stop(self):
+        self._stop_event.set()
+
+    def snapshot(self) -> Tuple[int, Dict[str, int]]:
+        with self._lock:
+            total, by_ext = self._counts
+            return total, dict(by_ext)
+
+    def run(self):
+        while not self._stop_event.is_set():
+            counts = count_recovered_files(self.job_dir)
+            with self._lock:
+                self._counts = counts
+            if self._stop_event.wait(self.interval):
+                break
+
+
 class PhotoRecJob(QObject):
     """Runs PhotoRec and streams live progress/results to the UI."""
 
@@ -471,13 +501,12 @@ class PhotoRecJob(QObject):
         self.proc: Optional[subprocess.Popen] = None
         self.master_fd: Optional[int] = None
         self.reader: Optional[_OutputReader] = None
+        self.counter: Optional[_FileCounter] = None
         self.job_dir: Optional[str] = None
         self._link_dir: Optional[str] = None
         self.cancel_requested = False
         self._started_mono = 0.0
         self._started_iso = ""
-        self._last_count_time = 0.0
-        self._cached_counts: Tuple[int, Dict[str, int]] = (0, {})
         self._fallback_total_sectors = 0
         self.timer = QTimer(self)
         self.timer.setInterval(500)
@@ -609,6 +638,8 @@ class PhotoRecJob(QObject):
             self.reader = _OutputReader(self.proc.stdout.fileno(), write_fd, auto_resume=resuming)
 
         self.reader.start()
+        self.counter = _FileCounter(self.job_dir)
+        self.counter.start()
         _active_recovery_jobs.add(self)
         self.progress.emit({
             "state": "scanning",
@@ -626,21 +657,35 @@ class PhotoRecJob(QObject):
 
     def cancel(self):
         self.cancel_requested = True
-        if self.proc is not None and self.proc.poll() is None:
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
             try:
                 if is_windows():
-                    self.proc.terminate()
+                    ctrl_break = getattr(signal, "CTRL_BREAK_EVENT", None)
+                    if ctrl_break is not None:
+                        proc.send_signal(ctrl_break)
+                        QTimer.singleShot(3000, lambda p=proc: self._force_terminate_windows(p))
+                    else:
+                        proc.terminate()
                 else:
-                    os.killpg(self.proc.pid, signal.SIGTERM)
+                    os.killpg(proc.pid, signal.SIGTERM)
             except (ProcessLookupError, OSError):
                 pass
 
+    @staticmethod
+    def _force_terminate_windows(proc: subprocess.Popen):
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
     def _current_counts(self, force: bool = False) -> Tuple[int, Dict[str, int]]:
-        now = time.monotonic()
-        if force or (now - self._last_count_time >= 1.0):
-            self._cached_counts = count_recovered_files(self.job_dir or "")
-            self._last_count_time = now
-        return self._cached_counts
+        if force:
+            return count_recovered_files(self.job_dir or "")
+        if self.counter is not None:
+            return self.counter.snapshot()
+        return (0, {})
 
     def _read_log_error(self) -> Optional[str]:
         if not self.job_dir:
@@ -671,9 +716,9 @@ class PhotoRecJob(QObject):
 
         fraction = min(1.0, max(0.0, sector_done / sector_total)) if sector_total > 0 else 0.0
         exited = self.proc is not None and self.proc.poll() is not None
-        total_files, by_ext = self._current_counts(force=exited)
 
         if not exited:
+            total_files, by_ext = self._current_counts(force=False)
             self.progress.emit({
                 "state": "cancelling" if self.cancel_requested else "scanning",
                 "job_dir": self.job_dir,
@@ -689,6 +734,8 @@ class PhotoRecJob(QObject):
             return
 
         self.timer.stop()
+        if self.counter:
+            self.counter.stop()
         if self.reader:
             self.reader.stop()
         if self.master_fd is not None:
@@ -699,6 +746,9 @@ class PhotoRecJob(QObject):
             self.master_fd = None
         if self.reader:
             self.reader.join(timeout=2)
+        if self.counter:
+            self.counter.join(timeout=2)
+        total_files, by_ext = self._current_counts(force=True)
         if self._link_dir:
             shutil.rmtree(self._link_dir, ignore_errors=True)
             self._link_dir = None

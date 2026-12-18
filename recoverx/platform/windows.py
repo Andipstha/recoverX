@@ -85,8 +85,11 @@ def parse_windows_volume_json(raw_json: str, drive_root: str) -> dict:
 
 def list_external_disks() -> List[Disk]:
     ps = (
+        "$wmi = @{}; Get-CimInstance Win32_DiskDrive | ForEach-Object { $wmi[$_.Index] = $_.MediaType }; "
         "Get-Disk | Select-Object Number,FriendlyName,Size,"
-        "@{N='BusType';E={$_.BusType.ToString()}},IsReadOnly,IsBoot,IsSystem,IsOffline,LogicalSectorSize"
+        "@{N='BusType';E={$_.BusType.ToString()}},"
+        "@{N='Removable';E={($wmi[$_.Number] -like '*Removable*')}},"
+        "IsReadOnly,IsBoot,IsSystem,IsOffline,LogicalSectorSize"
         " | ConvertTo-Json -Compress"
     )
     return parse_windows_disks_json(_run_ps(ps))
@@ -98,8 +101,11 @@ def get_disk(identifier: str) -> Optional[Disk]:
         return None
     num = int(m.group(1))
     ps = (
+        f"$wmi = (Get-CimInstance Win32_DiskDrive -Filter \"Index={num}\" | Select-Object -First 1).MediaType; "
         f"Get-Disk -Number {num} | Select-Object Number,FriendlyName,Size,"
-        "@{N='BusType';E={$_.BusType.ToString()}},IsReadOnly,IsBoot,IsSystem,IsOffline,LogicalSectorSize"
+        "@{N='BusType';E={$_.BusType.ToString()}},"
+        "@{N='Removable';E={($wmi -like '*Removable*')}},"
+        "IsReadOnly,IsBoot,IsSystem,IsOffline,LogicalSectorSize"
         " | ConvertTo-Json -Compress"
     )
     try:
